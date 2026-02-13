@@ -23,31 +23,31 @@ face_cascade = cv2.CascadeClassifier(
 
 
 def _run_face_detection(frame):
-    """Run face detection; return list of (x, y, side) for square boxes. Stricter to reduce false positives."""
+    """Run face detection; strict filters to avoid false positives."""
     gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
     img_h, img_w = frame.shape[:2]
     area_img = img_w * img_h
 
-    # Stricter params: higher minNeighbors = fewer false positives, larger minSize = ignore tiny noise
+    # Very strict: high minNeighbors and larger minSize to cut false detections
     faces = face_cascade.detectMultiScale(
         gray,
-        scaleFactor=1.08,
-        minNeighbors=10,
-        minSize=(55, 55),
-        maxSize=(int(img_w * 0.6), int(img_h * 0.6)),  # reject huge boxes (not a single face)
+        scaleFactor=1.1,
+        minNeighbors=16,
+        minSize=(70, 70),
+        maxSize=(int(img_w * 0.5), int(img_h * 0.5)),
         flags=cv2.CASCADE_SCALE_IMAGE,
     )
     out = []
     for (x, y, w, h) in faces:
-        # Reject if aspect ratio is not face-like (roughly 0.6 to 1.4)
         if w <= 0 or h <= 0:
             continue
         aspect = w / h
-        if aspect < 0.55 or aspect > 1.8:
+        # Tighter face-like aspect (portrait-ish)
+        if aspect < 0.65 or aspect > 1.5:
             continue
-        # Reject too small (likely noise) or too large (whole scene)
         area = w * h
-        if area < 0.008 * area_img or area > 0.4 * area_img:
+        # Narrower size range: must be meaningful face size, not noise or whole image
+        if area < 0.015 * area_img or area > 0.28 * area_img:
             continue
         # Make a square: side = max(w, h), centered on face
         side = max(w, h)

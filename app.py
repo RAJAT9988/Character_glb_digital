@@ -163,44 +163,45 @@ def api_detection():
         return jsonify({"faces": last_face_count, "positions": last_face_positions})
 
 
-# Serve male.glb — look in project root first, then in static/
+# Serve zombie_pickup_truck.glb — look in project root first, then in static/
 _glb_dir = None
+_glb_name = "zombie_pickup_truck.glb"
 
 
-def _find_male_glb():
+def _find_glb():
     global _glb_dir
     if _glb_dir is not None:
         return _glb_dir
     root = os.path.dirname(os.path.abspath(__file__))
-    if os.path.isfile(os.path.join(root, "male.glb")):
+    if os.path.isfile(os.path.join(root, _glb_name)):
         _glb_dir = root
         return root
-    static_path = os.path.join(root, "static", "male.glb")
+    static_path = os.path.join(root, "static", _glb_name)
     if os.path.isfile(static_path):
         _glb_dir = os.path.join(root, "static")
         return _glb_dir
     return None
 
 
-@app.route("/model/male.glb")
+@app.route("/model/zombie_pickup_truck.glb")
 def serve_glb():
-    glb_dir = _find_male_glb()
+    glb_dir = _find_glb()
     if glb_dir is None:
-        return "male.glb not found. Put male.glb in the project folder or in static/", 404
+        return f"{_glb_name} not found. Put it in the project folder or in static/", 404
     return send_from_directory(
         glb_dir,
-        "male.glb",
+        _glb_name,
         mimetype="model/gltf-binary",
         as_attachment=False,
     )
 
 
 if __name__ == "__main__":
-    glb_path = _find_male_glb()
+    glb_path = _find_glb()
     if glb_path:
-        print("male.glb found at:", os.path.join(glb_path, "male.glb"))
+        print(f"{_glb_name} found at:", os.path.join(glb_path, _glb_name))
     else:
-        print("WARNING: male.glb not found. Put male.glb in the project folder or in static/")
+        print(f"WARNING: {_glb_name} not found. Put it in the project folder or in static/")
     t = threading.Thread(target=run_detection, daemon=True)
     t.start()
     print("Open http://127.0.0.1:5000 in your browser")

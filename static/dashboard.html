@@ -152,6 +152,7 @@
     scene.add(floorModelGroup);
     const floorSize = 4;
     let targetFloorX = 0, targetFloorZ = 0;
+    let targetRotationY = 0;  // car faces movement direction
 
     function createPlaceholderModel() {
       const group = new THREE.Group();
@@ -168,7 +169,7 @@
       return new Promise((resolve) => {
         const loader = new GLTFLoader();
         loader.load(
-          '/model/male.glb',
+          '/model/zombie_pickup_truck.glb',
           (gltf) => {
             const model = gltf.scene;
             const box = new THREE.Box3().setFromObject(model);
@@ -181,7 +182,7 @@
             resolve(model);
           },
           undefined,
-          (err) => { console.warn('male.glb load failed:', err); resolve(null); }
+          (err) => { console.warn('zombie_pickup_truck.glb load failed:', err); resolve(null); }
         );
       });
     }
@@ -233,8 +234,21 @@
       requestAnimationFrame(animate);
       if (floorModelGroup.visible) {
         const t = 0.2;
-        floorModelGroup.position.x += (targetFloorX - floorModelGroup.position.x) * t;
-        floorModelGroup.position.z += (targetFloorZ - floorModelGroup.position.z) * t;
+        const dx = targetFloorX - floorModelGroup.position.x;
+        const dz = targetFloorZ - floorModelGroup.position.z;
+        floorModelGroup.position.x += dx * t;
+        floorModelGroup.position.z += dz * t;
+        // Turn car to face movement direction (drive left/right/forward/back)
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > 0.001) {
+          targetRotationY = Math.atan2(dx, dz);
+        }
+        // Smooth rotation toward target (shortest path)
+        let ry = floorModelGroup.rotation.y;
+        let dr = targetRotationY - ry;
+        while (dr > Math.PI) dr -= 2 * Math.PI;
+        while (dr < -Math.PI) dr += 2 * Math.PI;
+        floorModelGroup.rotation.y += dr * 0.15;
       }
       controls.update();
       renderer.render(scene, camera);

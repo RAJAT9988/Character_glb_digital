@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Digital Twin & Face Detection Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif; background: #0d0d0d; color: #e0e0e0; }
+    .dashboard {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100vw;
+      height: 100vh;
+      gap: 0;
+    }
+    .panel {
+      position: relative;
+      overflow: hidden;
+      border: 1px solid #2a2a2a;
+      display: flex;
+      flex-direction: column;
+    }
+    .panel-header {
+      padding: 10px 14px;
+      background: rgba(20, 20, 20, 0.95);
+      border-bottom: 1px solid #2a2a2a;
+      font-weight: 600;
+      font-size: 14px;
+      color: #888;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .panel-content {
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+    #twin-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #1976d2;
+    }
+    .stream-wrap {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #111;
+    }
+    .stream-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+    }
+  </style>
+</head>
+<body>
+  <div class="dashboard">
+    <div class="panel">
+      <div class="panel-header">Digital Twin</div>
+      <div class="panel-content">
+        <canvas id="twin-canvas"></canvas>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header">Live stream — Face detection</div>
+      <div class="panel-content stream-wrap">
+        <img id="stream" src="/video_feed" alt="Live stream" />
+      </div>
+    </div>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const canvas = document.getElementById('twin-canvas');
+    const width = canvas.parentElement.clientWidth;
+    const height = canvas.parentElement.clientHeight;
+
+    const scene = new THREE.Scene();
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 4;
+    skyCanvas.height = 512;
+    const ctx = skyCanvas.getContext('2d');
+    const gradient = ctx.createLinearGradient(0, 0, 0, 512);
+    gradient.addColorStop(0, '#0d47a1');
+    gradient.addColorStop(0.25, '#1565c0');
+    gradient.addColorStop(0.5, '#1976d2');
+    gradient.addColorStop(0.7, '#42a5f5');
+    gradient.addColorStop(0.85, '#64b5f6');
+    gradient.addColorStop(1, '#90caf9');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, 4, 512);
+    scene.background = new THREE.CanvasTexture(skyCanvas);
+
+    const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambient);
+    const mainLight = new THREE.DirectionalLight(0xffffff, 1.0);
+    mainLight.position.set(5, 10, 5);
+    scene.add(mainLight);
+    const fillLight = new THREE.DirectionalLight(0xffffff, 0.4);
+    fillLight.position.set(-4, 5, -3);
+    scene.add(fillLight);
+    const hemi = new THREE.HemisphereLight(0x87CEEB, 0xE8E8E8, 0.4);
+    scene.add(hemi);
+
+    const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
+    camera.position.set(5, 4, 5);
+    camera.lookAt(0, 1, 0);
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+
+    const controls = new OrbitControls(camera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.target.set(0, 1, 0);
+    controls.minDistance = 3;
+    controls.maxDistance = 20;
+
+    const roomSize = 4;
+    const floorGeo = new THREE.PlaneGeometry(roomSize, roomSize);
+    const floorMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.4,
+      side: THREE.DoubleSide,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const floorModelGroup = new THREE.Group();
+    floorModelGroup.visible = false;
+    scene.add(floorModelGroup);
+    const floorSize = 4;
+    let targetFloorX = 0, targetFloorZ = 0;
+
+    function createPlaceholderModel() {
+      const group = new THREE.Group();
+      const geo = new THREE.ConeGeometry(0.4, 1.2, 16);
+      const mat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.y = 0.6;
+      group.add(mesh);
+      return group;
+    }
+
+    function loadGLBModel() {
+      return new Promise((resolve) => {
+        const loader = new GLTFLoader();
+        loader.load(
+          '/model/male.glb',
+          (gltf) => {
+            const model = gltf.scene;
+            const box = new THREE.Box3().setFromObject(model);
+            const size = box.getSize(new THREE.Vector3());
+            const maxDim = Math.max(size.x, size.y, size.z);
+            const scale = maxDim > 0 ? 1.6 / maxDim : 1;
+            model.scale.setScalar(scale);
+            model.position.y = 0;
+            model.rotation.y = 0;
+            resolve(model);
+          },
+          undefined,
+          (err) => { console.warn('male.glb load failed:', err); resolve(null); }
+        );
+      });
+    }
+
+    let modelLoaded = false;
+    async function ensureFloorModel() {
+      if (modelLoaded) return;
+      modelLoaded = true;
+      const model = await loadGLBModel();
+      if (model) floorModelGroup.add(model);
+      else floorModelGroup.add(createPlaceholderModel());
+    }
+
+    function streamToFloor(nx, ny) {
+      const x = -floorSize / 2 + nx * floorSize;
+      const z = floorSize / 2 - ny * floorSize;
+      return { x, z };
+    }
+
+    async function pollDetection() {
+      try {
+        const r = await fetch('/api/detection');
+        const data = await r.json();
+        if (data.faces > 0 && data.positions && data.positions.length > 0) {
+          await ensureFloorModel();
+          floorModelGroup.visible = true;
+          const pos = data.positions[0];
+          const { x, z } = streamToFloor(pos.nx, pos.ny);
+          targetFloorX = x;
+          targetFloorZ = z;
+        } else {
+          floorModelGroup.visible = false;
+        }
+      } catch (_) {}
+      setTimeout(pollDetection, 250);
+    }
+    pollDetection();
+
+    function onResize() {
+      const w = canvas.parentElement.clientWidth;
+      const h = canvas.parentElement.clientHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', onResize);
+
+    function animate() {
+      requestAnimationFrame(animate);
+      if (floorModelGroup.visible) {
+        const t = 0.2;
+        floorModelGroup.position.x += (targetFloorX - floorModelGroup.position.x) * t;
+        floorModelGroup.position.z += (targetFloorZ - floorModelGroup.position.z) * t;
+      }
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
